@@ -1,11 +1,229 @@
 ---
 title: EDA
-author: Your name
+author: Leo
 format: gfm
 ---
 
 ```{r}
 #| label: setup
+library(ggplot2)
+library(sf)
 
+
+#joining existing tabular data to one object
+
+tracts_sf <- tigris::tracts(state = "MD", cb = TRUE) |>
+    dplyr::select(tract = GEOID, county = NAMELSADCO)
+
+BaltoCoCity_Tracts <- tracts_sf |>
+  dplyr::filter(county %in% c("Baltimore County", "Baltimore city"))
+
+ggplot(BaltoCoCity_Tracts)+
+  geom_sf()
+
+
+DisToWaterData <- read.csv(
+  "https://raw.githubusercontent.com/Lpecora1/final-project/main/data/BaltoCoCity_Tracts_DisToWater.csv")
+
+DisToWaterData <- DisToWaterData |>
+  dplyr::select(GEOID, Med_Dis_Wa)
+  
+#had to change GEOID to character in order to join using tract from BaltoCoCity_Tracts
+DisToWaterData$GEOID <- as.character(DisToWaterData$GEOID)
+
+
+BaltoCoCity_Tracts <- BaltoCoCity_Tracts |>
+  dplyr::inner_join(DisToWaterData, by = c("tract" = "GEOID"))
+
+
+#need to join demographic data
+
+acs_data <- justviz::acs |>
+  dplyr::filter(level == "tract") |>
+  dplyr::filter(county %in% c("Baltimore County", "Baltimore city"))
+
+
+BaltoCoCity_Tracts <- BaltoCoCity_Tracts |>
+  dplyr::inner_join(acs_data, by = c("tract" = "name"))|>
+  dplyr::filter(tract != "24005451900")
+#removed 1 tract that had bad dist to water value (raster didn't extend enough, mostly water + islands)
+
+summary(BaltoCoCity_Tracts)
+# a few high magnitude outliers for distance to water
 # 
 ```
+
+
+
+```{r}
+#get fishing OSM data
+
+BaltoCoCity_BB<-sf::st_bbox(BaltoCoCity_Tracts)
+BaltoCoCity_BB <- BaltoCoCity_BB |>
+  sf::st_transform(4326)
+
+BaltoCoCity_BB
+
+fishing <- osmdata::opq(
+  bbox = BaltoCoCity_BB,
+  timeout = 180)|>
+  osmdata::add_osm_feature(
+    key = "leisure",
+    value = "fishing")|>
+  osmdata::osmdata_sf()
+
+
+ggplot()+
+  geom_sf(data = BaltoCoCity_Tracts)+
+  geom_sf(data = fishing$osm_points,color="red")+
+  geom_sf(data = fishing$osm_polygons,color="red")
+
+#not a ton of fishing spot points, none in city
+```
+
+
+```{r}
+#OSM parks data
+parks <- osmdata::opq(
+  bbox = BaltoCoCity_BB,
+  timeout = 180)|>
+  osmdata::add_osm_feature(
+    key = "leisure",
+    value = "park")|>
+  osmdata::osmdata_sf()
+
+ggplot()+
+  geom_sf(data = BaltoCoCity_Tracts)+
+  geom_sf(data = parks$osm_points,color="green")
+#lots of parks
+```
+
+```{r}
+#OSM swim area data
+swim_area <- osmdata::opq(
+  bbox = BaltoCoCity_BB,
+  timeout = 180)|>
+  osmdata::add_osm_feature(
+    key = "leisure",
+    value = "swimming_area")|>
+  osmdata::osmdata_sf()
+
+ggplot()+
+  geom_sf(data = BaltoCoCity_Tracts)+
+  geom_sf(data = swim_area$osm_points,color="purple")
+
+#no mapped swimming areas in study area
+```
+
+```{r}
+#OSM pools data
+swim_pool <- osmdata::opq(
+  bbox = BaltoCoCity_BB,
+  timeout = 180)|>
+  osmdata::add_osm_feature(
+    key = "leisure",
+    value = "swimming_pool")|>
+  osmdata::osmdata_sf()
+
+ggplot()+
+  geom_sf(data = BaltoCoCity_Tracts)+
+  geom_sf(data = swim_pool$osm_points,color="purple")
+#same areas with high poverty and dist to water lack swimming pools
+```
+
+
+#going to look at pools and fishing areas, look at counts per tract? or just map points?
+
+```{r}
+#EDA choropleths
+
+ggplot()+
+  geom_sf(data = BaltoCoCity_Tracts,linewidth=0.3,colour="grey15")+
+  aes(fill=Med_Dis_Wa)+
+  scale_fill_distiller(type="seq",palette = "PuBuGn", direction = 1)+
+  theme_minimal()
+
+#need to pick a good binning algorithm
+#large distances from water in a few tracts in the city
+
+
+ggplot()+
+  geom_sf(data = BaltoCoCity_Tracts,linewidth=0.3,colour="grey15")+
+  aes(fill=black)+
+  scale_fill_distiller(type="seq",palette = "PuBuGn", direction = 1)+
+  theme_minimal()
+
+ggplot()+
+  geom_sf(data = BaltoCoCity_Tracts,linewidth=0.3,colour="grey15")+
+  aes(fill=white)+
+  scale_fill_distiller(type="seq",palette = "PuBuGn", direction = 1)+
+  theme_minimal()
+#butterfly visible in race maps
+ggplot()+
+  geom_sf(data = BaltoCoCity_Tracts,linewidth=0.3,colour="grey15")+
+  aes(fill=foreign_born)+
+  scale_fill_distiller(type="seq",palette = "PuBuGn", direction = 1)+
+  theme_minimal()
+
+ggplot()+
+  geom_sf(data = BaltoCoCity_Tracts,linewidth=0.3,colour="grey15")+
+  aes(fill=poverty)+
+  scale_fill_distiller(type="seq",palette = "PuBuGn", direction = 1)+
+  theme_minimal()
+
+#seems like high poverty tracts line up with distance from water
+```
+
+```{r}
+#histograms
+
+ggplot(data=BaltoCoCity_Tracts,aes(x=poverty))+
+  geom_histogram()
+
+ggplot(data=BaltoCoCity_Tracts,aes(x=Med_Dis_Wa))+
+  geom_histogram()
+
+#both right skewed
+
+
+ggplot(data=BaltoCoCity_Tracts,aes(x=white))+
+  geom_histogram()
+
+ggplot(data=BaltoCoCity_Tracts,aes(x=black))+
+  geom_histogram()
+```
+
+
+
+
+```{r}
+#scatterplots
+
+ggplot(data=BaltoCoCity_Tracts,aes(x=poverty,y=Med_Dis_Wa))+
+  geom_point()
+#slight positve relationship between poverty and distance to water - many buried streams in city
+
+ggplot(data=BaltoCoCity_Tracts,aes(x=white,y=Med_Dis_Wa))+
+  geom_point()
+
+ggplot(data=BaltoCoCity_Tracts,aes(x=black,y=Med_Dis_Wa))+
+  geom_point()
+
+#no big discernible pattern between races and distance to water
+
+ggplot(data=BaltoCoCity_Tracts,aes(x=white,y=poverty))+
+  geom_point()
+
+ggplot(data=BaltoCoCity_Tracts,aes(x=black,y=poverty))+
+  geom_point()
+
+#not super linear, but high poverty tracts are high % black, low poverty tracts high % white
+
+#come up with a variable that combines fishing access and distance to water (accessibilty vs. availabilty)?, maybe do count fishing spots per pop / avg dist to water
+```
+
+# going to look at poverty, %black, %white, maybe throw in another demographic variable, median distance to water, swimming pools, and fishing areas. Goal is to take an environmental justice lens when looking at access to water recreation in Balto City and County. Seems like a few hot spot tracts
+
+#maybe do density map of fishing areas and pools? maybe do counts per tract? going to explore in sketches
+
+#I think for non-spatial plot, do scatter polt of poverty and dis to water, highlight points of tracts in hot spots, also have in corresponding map, do maps of variables for other plots, explore with different kinds of maps (see alt geography course notes)
